@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Общий помощник: пользователь вошёл в Firebase Auth И его email есть
+    // в списке допущенных (allowed_users). Используется для новых коллекций
+    // ниже (clients/files) — не трогает уже проверенную логику allowed_users.
+    function isAllowedUser() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/allowed_users/$(request.auth.token.email));
+    }
+
+    match /allowed_users/{userEmail} {
+      // Любой вошедший может проверить только СВОЮ запись (это и есть проверка
+      // "пропущен ли я через порог" при входе) либо это админ, читающий всех.
+      allow get: if request.auth != null &&
+                  (request.auth.token.email == userEmail || request.auth.token.email == 'igorsabynin201@gmail.com');
+
+      // Список всех пользователей (для админ-панели) видит только админ.
+      allow list: if request.auth != null && request.auth.token.email == 'igorsabynin201@gmail.com';
+
+      // Добавлять/удалять пользователей может только админ.
+      allow write: if request.auth != null && request.auth.token.email == 'igorsabynin201@gmail.com';
+    }
+
+    // Вкладка "Клиенты" — общая CRM-папка для всей команды: карточка
+    // клиента и её метаданные файлов видны и редактируемы любым допущенным
+    // пользователем (не только админом), т.к. это рабочий инструмент
+    // менеджеров, а не административная функция.
+    match /clients/{clientId} {
+      allow read, write: if isAllowedUser();
+
+      match /files/{fileId} {
+        allow read, write: if isAllowedUser();
+      }
+    }
+  }
+}
